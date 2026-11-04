@@ -1,4 +1,5 @@
-<?php
+<?php /** @noinspection PhpMultipleClassDeclarationsInspection */
+
 /*
  *   $Id$
  *
@@ -102,6 +103,7 @@ class ModelToolSeoUrl extends Model
      */
     public function addSeoUrl(array $data): int
     {
+        $data['seo_keyword'] = $this->normalizeKeyword((string)($data['seo_keyword'] ?? ''));
         return $this->saveForContentLanguage($data);
     }
 
@@ -119,6 +121,7 @@ class ModelToolSeoUrl extends Model
             return;
         }
         $data = array_merge($current, $data);
+        $data['seo_keyword'] = $this->normalizeKeyword((string)$data['seo_keyword']);
         $storedQuery = $this->buildStoredQuery($data);
         $currentQuery = $this->buildStoredQuery($current);
 
@@ -137,10 +140,11 @@ class ModelToolSeoUrl extends Model
         }
         // keep redirects which lead to the renamed keyword working
         if ($current['seo_keyword'] !== '' && $current['seo_keyword'] !== $data['seo_keyword']) {
-            /** @var ModelToolRedirect $mdl */
-            $mdl = $this->load->model('tool/redirect');
+            /** @var ModelToolURLRedirect $mdl */
+            $mdl = $this->load->model('tool/url_redirect');
             $mdl->replaceTargetKeyword($current['seo_keyword'], $data['seo_keyword']);
         }
+        $this->cache->remove('url_aliases');
     }
 
     /**
@@ -155,6 +159,7 @@ class ModelToolSeoUrl extends Model
             "DELETE FROM " . $this->db->table('url_aliases') . "
              WHERE url_alias_id = " . $urlAliasId
         );
+        $this->cache->remove('url_aliases');
     }
 
     /**
@@ -167,7 +172,7 @@ class ModelToolSeoUrl extends Model
     public function validateSeoUrl(array $data, int $urlAliasId = 0): array
     {
         $errors = [];
-        $keyword = trim((string)($data['seo_keyword'] ?? ''));
+        $keyword = $this->normalizeKeyword((string)($data['seo_keyword'] ?? ''));
         $route = trim((string)($data['route'] ?? ''));
         $query = trim((string)($data['query'] ?? ''));
         $storedQuery = $this->buildStoredQuery($data);
@@ -332,7 +337,19 @@ class ModelToolSeoUrl extends Model
     }
 
     /**
-     * Inserts or updates keyword of the query for the content language only
+     * Seo keyword is always stored in lower case, the storefront looks it up in lower case
+     *
+     * @param string $keyword
+     *
+     * @return string
+     */
+    private function normalizeKeyword(string $keyword): string
+    {
+        return mb_strtolower(trim($keyword));
+    }
+
+    /**
+     * Inserts or updates the keyword of the query for the content language only
      *
      * @param array $data
      *
@@ -361,6 +378,7 @@ class ModelToolSeoUrl extends Model
              WHERE query = '" . $this->db->escape($storedQuery) . "'
                 AND language_id = " . $languageId
         );
+        $this->cache->remove('url_aliases');
         return (int)($result->row['url_alias_id'] ?? 0);
     }
 

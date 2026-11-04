@@ -20,6 +20,7 @@
 
 namespace model;
 
+use ACache;
 use ADB;
 use ALoader;
 use ASession;
@@ -30,6 +31,7 @@ use Registry;
 /**
  * Admin model of SEO urls (url_aliases table). Test records contain "phpunit" in the keyword.
  *
+ * @property ACache $cache
  * @property ADB $db
  * @property ALoader $load
  * @property ASession $session
@@ -199,6 +201,43 @@ class ToolSeoUrlTest extends AbanteCartTestBootstrap
         $this->assertEquals($id, $rows[0]['url_alias_id']);
     }
 
+    public function testAddStoresKeywordInLowerCase(): void
+    {
+        $this->add(' PHPUnit-Seo-ÄБВ ');
+        $this->assertSame('phpunit-seo-äбв', $this->rows('phpunit_id=1')[0]['keyword']);
+    }
+
+    public function testUpdateStoresKeywordInLowerCase(): void
+    {
+        $id = $this->add('phpunit-old');
+        $this->model->updateSeoUrl($id, ['seo_keyword' => 'PHPUnit-NEW']);
+        $this->assertSame('phpunit-new', $this->rows('phpunit_id=1')[0]['keyword']);
+
+        // the changed query takes another branch of the update
+        $this->model->updateSeoUrl($id, ['seo_keyword' => 'PHPUnit-Newer', 'query' => 'phpunit_id=2']);
+        $this->assertSame('phpunit-newer', $this->rows('phpunit_id=2')[0]['keyword']);
+    }
+
+    public function testUpdateKeywordInUpperCaseKeepsRedirectsWorking(): void
+    {
+        $id = $this->add('phpunit-old');
+        /** @var \ModelToolURLRedirect $redirects */
+        $redirects = $this->load->model('tool/url_redirect');
+        $redirectId = $redirects->addRedirect(['source' => '/phpunit-src', 'target' => '/phpunit-old']);
+
+        $this->model->updateSeoUrl($id, ['seo_keyword' => 'PHPUnit-NEW']);
+
+        $this->assertSame('/phpunit-new', $redirects->getRedirect($redirectId)['target']);
+        $redirects->deleteRedirect($redirectId);
+    }
+
+    public function testValidateKeywordIsCheckedInLowerCase(): void
+    {
+        $this->add('phpunit-seo', 'phpunit_id=1');
+        $errors = $this->model->validateSeoUrl(['seo_keyword' => ' PhpUnit-Seo ', 'query' => 'phpunit_id=2']);
+        $this->assertArrayHasKey('seo_keyword', $errors);
+    }
+
     public function testUpdateQueryChangesRowById(): void
     {
         $id = $this->add('phpunit-seo', 'phpunit_id=1');
@@ -242,8 +281,8 @@ class ToolSeoUrlTest extends AbanteCartTestBootstrap
     public function testUpdateKeepsRedirectsWorking(): void
     {
         $id = $this->add('phpunit-old');
-        /** @var \ModelToolRedirect $redirects */
-        $redirects = $this->load->model('tool/redirect');
+        /** @var \ModelToolURLRedirect $redirects */
+        $redirects = $this->load->model('tool/url_redirect');
         $redirectId = $redirects->addRedirect(['source' => '/phpunit-src', 'target' => '/phpunit-old']);
 
         $this->model->updateSeoUrl($id, ['seo_keyword' => 'phpunit-new']);
@@ -258,6 +297,50 @@ class ToolSeoUrlTest extends AbanteCartTestBootstrap
         $this->model->deleteSeoUrl($id);
         $this->assertSame([], $this->model->getSeoUrl($id));
         $this->assertSame([], $this->rows('phpunit_id=1'));
+    }
+
+    /**
+     * storefront keeps aliases in the "url_aliases" cache group (see storefront ModelToolSeoUrl::getSEOKeyword())
+     */
+    private function warmUpAliasCache(): string
+    {
+        $cacheKey = 'url_aliases.product.lang_' . self::LANG_A;
+        $this->cache->push($cacheKey, ['900001' => 'phpunit-cached']);
+        if ($this->cache->pull($cacheKey) === false) {
+            $this->markTestSkipped('cache is not available');
+        }
+        return $cacheKey;
+    }
+
+    public function testAddClearsAliasCache(): void
+    {
+        $cacheKey = $this->warmUpAliasCache();
+        $this->add();
+        $this->assertFalse($this->cache->pull($cacheKey));
+    }
+
+    public function testUpdateClearsAliasCache(): void
+    {
+        $id = $this->add();
+        $cacheKey = $this->warmUpAliasCache();
+        $this->model->updateSeoUrl($id, ['seo_keyword' => 'phpunit-renamed']);
+        $this->assertFalse($this->cache->pull($cacheKey));
+    }
+
+    public function testUpdateQueryClearsAliasCache(): void
+    {
+        $id = $this->add();
+        $cacheKey = $this->warmUpAliasCache();
+        $this->model->updateSeoUrl($id, ['query' => 'phpunit_id=2']);
+        $this->assertFalse($this->cache->pull($cacheKey));
+    }
+
+    public function testDeleteClearsAliasCache(): void
+    {
+        $id = $this->add();
+        $cacheKey = $this->warmUpAliasCache();
+        $this->model->deleteSeoUrl($id);
+        $this->assertFalse($this->cache->pull($cacheKey));
     }
 
     public function testValidateRequiredAndLimits(): void
