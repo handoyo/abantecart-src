@@ -543,12 +543,19 @@ abstract class AController
             }
             case 3:
             { //allow who purchase
-                $this->loadModel('checkout/order');
-                if (!$this->customer || !$this->customer->isLogged() || !$this->customer->getId()
-                    || !(int)$productId) {
+                $productId = (int)$productId;
+                if (!$this->customer 
+                    || !$this->customer->isLogged() 
+                    || !$this->customer->getId()
+                    || !$productId)
+                {
                     return false;
                 }
-                return $this->model_checkout_order->productIsPurchasedByCustomer($this->customer->getId(), $productId);
+                $this->loadModel('checkout/order');
+                return $this->model_checkout_order->productIsPurchasedByCustomer(
+                    (int)$this->customer->getId(),
+                    $productId
+                );
             }
             default:
                 return false;
@@ -563,6 +570,13 @@ abstract class AController
         if ($this->config->get('config_maintenance') && isset($this->session->data['merchant'])) {
             $this->view->assign('maintenance_warning', $this->language->get('text_maintenance_notice'));
         }
+        if (in_array($this->config->get( 'config_system_check' ),[0,2])) {
+            $this->view->assign('system_check_warning', $this->language->get('text_system_check_notice'));
+        }
+        if ($this->config->get( 'config_debug_level' ) >= 2) {
+            $this->view->assign('debug_warning', $this->language->get('text_debug_notice'));
+        }
+        
 
         if (isset($this->session->data['merchant'])) {
             unset($this->session->data['guest']);
